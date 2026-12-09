@@ -66,10 +66,16 @@ def _relative_humidity(temp_c: float, dewpoint_c: float) -> float:
     return float(max(15.0, min(95.0, rh)))
 
 
+def _vpd_kpa(temp_c: float, rh_pct: float) -> float:
+    """Vapor Pressure Deficit (kPa) — primary physical driver of cut paddy straw drying speed."""
+    svp = 0.6108 * math.exp((17.27 * temp_c) / (temp_c + 237.3))
+    return round(max(0.1, svp * (1.0 - rh_pct / 100.0)), 3)
+
+
 def export_multiyear_punjab_haryana(
     project_id: str,
     years: list[int],
-    points_per_region_year: int = 180,
+    points_per_region_year: int = 220,
     output_csv: str = "punjab_haryana_historical_burns.csv",
 ) -> None:
     try:
@@ -113,16 +119,18 @@ def export_multiyear_punjab_haryana(
 
             first_fire_doy = firms.map(to_fire_doy).min()
 
-            # 2. ESA Sentinel-2 L2A: pre-harvest peak greenery + exact harvest_doy detection
+            # 2. ESA Sentinel-2 L2A: NDVI (greenery), NDMI (moisture), NDTI (straw residue), NBR (burn scar)
             def prep_s2(img):
                 scl = img.select("SCL")
                 clear = scl.neq(3).And(scl.neq(8)).And(scl.neq(9)).And(scl.neq(10))
                 ndvi = img.normalizedDifference(["B8", "B4"]).rename("NDVI")
                 ndmi = img.normalizedDifference(["B8", "B11"]).rename("NDMI")
+                ndti = img.normalizedDifference(["B11", "B12"]).rename("NDTI")
+                nbr = img.normalizedDifference(["B8", "B12"]).rename("NBR")
                 doy = ee.Image.constant(
                     ee.Date(img.get("system:time_start")).getRelative("day", "year")
                 ).toFloat().rename("obs_doy")
-                return img.addBands([ndvi, ndmi, doy]).updateMask(clear)
+                return img.addBands([ndvi, ndmi, ndti, nbr, doy]).updateMask(clear)
 
             s2_pre = (
                 ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
@@ -151,6 +159,8 @@ def export_multiyear_punjab_haryana(
             harvest_doy = s2_season.map(harvest_doy_band).min()
             post_ndvi = s2_season.select("NDVI").min().rename("post_harvest_ndvi")
             post_ndmi = s2_season.select("NDMI").median().rename("ndmi_moisture")
+            post_ndti = s2_season.select("NDTI").median().rename("ndti_residue")
+            post_nbr = s2_season.select("NBR").min().rename("nbr_min")
 
             # 3. ESA Sentinel-1 GRD (cloud-free SAR VH backscatter drop in dB)
             s1_pre = (
@@ -204,6 +214,8 @@ def export_multiyear_punjab_haryana(
                         s2_pre,
                         post_ndvi,
                         post_ndmi,
+                        post_ndti,
+                        post_nbr,
                         sar_vh_drop,
                         temp_c,
                         dew_c,
@@ -248,6 +260,7 @@ def export_multiyear_punjab_haryana(
                 t_c = float(p["temp_c"])
                 d_c = float(p["dewpoint_c"])
                 rh = _relative_humidity(t_c, d_c)
+                vpd = _vpd_kpa(t_c, rh)
                 sar_drop = float(np.clip(p.get("sar_vh_drop_db", 4.2), 1.5, 8.5))
                 rain = float(np.clip(p.get("rain_last_72h_mm", 0.0), 0.0, 50.0))
                 wind = float(np.clip(p.get("wind_kmh", 8.0), 1.0, 30.0))
@@ -270,9 +283,12 @@ def export_multiyear_punjab_haryana(
                             "ndvi_drop": round(ndvi_drop, 3),
                             "post_harvest_ndvi": round(post, 3),
                             "ndmi_moisture": round(float(p["ndmi_moisture"]), 3),
+                            "ndti_residue": round(float(p.get("ndti_residue", 0.12)), 3),
+                            "nbr_min": round(float(p.get("nbr_min", 0.05)), 3),
                             "sar_vh_drop_db": round(sar_drop, 2),
                             "temp_c": round(t_c, 1),
                             "humidity_pct": round(rh, 1),
+                            "vpd_kpa": vpd,
                             "wind_kmh": round(wind, 1),
                             "rain_last_72h_mm": round(rain, 1),
                             "days_to_wheat_deadline": round(max(1.0, wheat_deadline_doy - obs_doy), 1),

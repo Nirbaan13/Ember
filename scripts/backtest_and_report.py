@@ -34,10 +34,13 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import (
+    ExtraTreesRegressor,
     GradientBoostingRegressor,
     HistGradientBoostingRegressor,
     RandomForestRegressor,
+    StackingRegressor,
 )
+from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,26 +56,41 @@ from backend.ml_model import (  # noqa: E402
 
 
 def _build_candidates(seed: int = 42) -> dict[str, Any]:
+    gbr = GradientBoostingRegressor(
+        n_estimators=240,
+        max_depth=4,
+        learning_rate=0.05,
+        subsample=0.85,
+        random_state=seed,
+    )
+    hgbr = HistGradientBoostingRegressor(
+        max_iter=260,
+        max_depth=5,
+        learning_rate=0.05,
+        random_state=seed,
+    )
+    et = ExtraTreesRegressor(
+        n_estimators=220,
+        max_depth=14,
+        min_samples_leaf=2,
+        n_jobs=-1,
+        random_state=seed,
+    )
     return {
-        "GradientBoostingRegressor": GradientBoostingRegressor(
-            n_estimators=220,
-            max_depth=4,
-            learning_rate=0.055,
-            subsample=0.85,
-            random_state=seed,
-        ),
-        "HistGradientBoostingRegressor": HistGradientBoostingRegressor(
-            max_iter=240,
-            max_depth=5,
-            learning_rate=0.055,
-            random_state=seed,
-        ),
+        "GradientBoostingRegressor": gbr,
+        "HistGradientBoostingRegressor": hgbr,
         "RandomForestRegressor": RandomForestRegressor(
             n_estimators=220,
             max_depth=12,
             min_samples_leaf=3,
             n_jobs=-1,
             random_state=seed,
+        ),
+        "StackedEnsemble (GBR+HistGBR+ExtraTrees)": StackingRegressor(
+            estimators=[("gbr", gbr), ("hgbr", hgbr), ("et", et)],
+            final_estimator=Ridge(alpha=1.0),
+            cv=5,
+            n_jobs=-1,
         ),
     }
 
