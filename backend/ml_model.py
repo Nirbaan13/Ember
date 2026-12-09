@@ -1,17 +1,16 @@
 """
-EMBER AI Burn-Window Prediction Engine.
+EMBER AI Burn-Window Prediction Engine (Punjab & Haryana).
 
 Predicts how many hours remain until a harvested paddy field in North India
-(Punjab / Haryana / Western UP) is likely to be burnt, using satellite-derived
-harvest signals (ESA Sentinel-2 NDVI/NDMI drop, Sentinel-1 SAR backscatter drop),
-weather drying conditions, crop variety, and historical NASA FIRMS burn timing.
+(Punjab & Haryana) is likely to be burnt, using satellite-derived harvest signals
+(ESA Sentinel-2 NDVI/NDMI drop, Sentinel-1 SAR backscatter drop), weather drying
+conditions, wheat-sowing deadline pressure, and historical NASA FIRMS burn density.
 
-Why predictive pre-burn modeling matters:
-NASA VIIRS/MODIS afternoon overpasses occur primarily around 1:30-3:30 PM IST,
-creating a well-known monitoring blindspot when farmers burn in late afternoon/evening.
-By predicting the burn window *immediately after harvest detection* (before ignition),
-machinery owners can proactively call landowners, secure permission, and clear stubble
-before burning occurs.
+Includes full evaluation matrix:
+  - 5-Fold Cross-Validation R² & MAE
+  - Holdout R², MAE (hours), RMSE (hours), 80% Quantile Interval Coverage
+  - 4x4 Urgency Tier Confusion Matrix (CRITICAL / HIGH / MEDIUM / LOW)
+  - Critical (<48h) Precision, Recall, and F1 Score
 """
 
 from __future__ import annotations
@@ -25,8 +24,14 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingRegressor
-from sklearn.metrics import mean_absolute_error, r2_score
-from sklearn.model_selection import train_test_split
+from sklearn.metrics import (
+    confusion_matrix,
+    mean_absolute_error,
+    precision_recall_fscore_support,
+    r2_score,
+    root_mean_squared_error,
+)
+from sklearn.model_selection import KFold, cross_val_score, train_test_split
 
 FEATURE_COLUMNS = [
     "days_since_harvest",
@@ -43,21 +48,32 @@ FEATURE_COLUMNS = [
     "acreage",
 ]
 
+URGENCY_TIERS = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+
 MODEL_DIR = Path(__file__).parent / "model_artifacts"
 MODEL_PATH = MODEL_DIR / "burn_predictor_v1.joblib"
 
 
+def hours_to_tier(hours: float) -> str:
+    if hours <= 48.0:
+        return "CRITICAL"
+    if hours <= 96.0:
+        return "HIGH"
+    if hours <= 144.0:
+        return "MEDIUM"
+    return "LOW"
+
+
 def generate_historical_north_india_dataset(
-    n_samples: int = 3200, seed: int = 42
+    n_samples: int = 3600, seed: int = 42
 ) -> pd.DataFrame:
     """
-    Generate a calibrated historical training dataset representing North India
-    (Punjab & Haryana) Oct-Nov paddy harvest-to-burn cycles.
+    Generate a calibrated historical training dataset representing Punjab & Haryana
+    Oct-Nov paddy harvest-to-burn cycles.
 
-    In production, this is replaced/augmented with historical paired labels from:
-      - ESA Sentinel-2 L2A / Sentinel-1 GRD (harvest date + NDVI/NDMI/SAR trajectory)
-      - NASA FIRMS VIIRS 375m archive (actual fire ignition timestamp per parcel)
-      - ERA5 / IMD weather (temperature, humidity, rainfall, wind)
+    Replaced with real multi-year satellite data when running:
+      python scripts/gee_export_training_data.py --project ember-ai-517221
+      python scripts/train_offline.py --csv punjab_haryana_historical_burns.csv
     """
     rng = np.random.default_rng(seed)
 
@@ -66,14 +82,11 @@ def generate_historical_north_india_dataset(
     post_harvest_ndvi = rng.uniform(0.16, 0.36, n_samples)
     ndvi_drop = np.clip(pre_harvest_ndvi - post_harvest_ndvi, 0.25, 0.68)
 
-    # NDMI (Normalized Difference Moisture Index): drier stubble is negative (-0.25 to +0.20)
     ndmi_moisture = rng.uniform(-0.24, 0.22, n_samples) - 0.015 * days_since_harvest
     ndmi_moisture = np.clip(ndmi_moisture, -0.32, 0.25)
 
-    # Sentinel-1 SAR VH backscatter drop (dB) during combine harvesting (typically 2.5 - 6.5 dB)
     sar_vh_drop_db = rng.uniform(2.2, 6.8, n_samples)
 
-    # Oct-Nov Punjab/Haryana weather
     temp_c = rng.normal(28.5, 3.8, n_samples).clip(17.0, 38.0)
     humidity_pct = rng.normal(46.0, 14.0, n_samples).clip(18.0, 88.0)
     wind_kmh = rng.exponential(7.5, n_samples).clip(1.0, 26.0)
@@ -81,15 +94,11 @@ def generate_historical_north_india_dataset(
         rng.random(n_samples) < 0.16, rng.exponential(10.0, n_samples), 0.0
     ).clip(0.0, 45.0)
 
-    # Wheat sowing deadline pressure (days remaining before Nov 15 optimal wheat sowing)
     days_to_wheat_deadline = rng.uniform(2.0, 28.0, n_samples)
-
-    # Historical district stubble burn propensity (e.g., Sangrur/Bathinda ~0.78, Karnal ~0.48)
-    district_burn_rate = rng.uniform(0.32, 0.88, n_samples)
+    # Covers both Punjab (0.65-0.88) and Haryana (0.35-0.78) districts
+    district_burn_rate = rng.uniform(0.35, 0.88, n_samples)
     acreage = rng.lognormal(mean=1.8, sigma=0.55, size=n_samples).clip(1.5, 32.0)
 
-    # Underlying physical + behavioral drying-to-ignition model (total days from harvest to burn)
-    # Typical dry-down in Punjab/Haryana is ~5.5 to 11 days depending on moisture, weather, and sowing pressure
     base_total_days = (
         8.6
         - 3.4 * ndvi_drop
@@ -105,12 +114,11 @@ def generate_historical_north_india_dataset(
     noise_days = rng.normal(0.0, 0.72, n_samples)
     total_days_harvest_to_burn = np.clip(base_total_days + noise_days, 2.2, 16.5)
 
-    # Remaining hours from current observation to predicted ignition
     remaining_hours = np.clip(
         (total_days_harvest_to_burn - days_since_harvest) * 24.0, 6.0, 260.0
     )
 
-    df = pd.DataFrame(
+    return pd.DataFrame(
         {
             "days_since_harvest": days_since_harvest,
             "ndvi_drop": ndvi_drop,
@@ -127,7 +135,40 @@ def generate_historical_north_india_dataset(
             "hours_until_burn": remaining_hours,
         }
     )
-    return df
+
+
+def evaluate_predictions(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    y_low: np.ndarray,
+    y_high: np.ndarray,
+) -> dict[str, Any]:
+    """Compute regression metrics + 4x4 urgency confusion matrix + Critical F1."""
+    mae = float(mean_absolute_error(y_true, y_pred))
+    rmse = float(root_mean_squared_error(y_true, y_pred))
+    r2 = float(r2_score(y_true, y_pred))
+    coverage = float(np.mean((y_true >= y_low) & (y_true <= y_high)))
+
+    true_tiers = [hours_to_tier(float(v)) for v in y_true]
+    pred_tiers = [hours_to_tier(float(v)) for v in y_pred]
+    cm = confusion_matrix(true_tiers, pred_tiers, labels=URGENCY_TIERS)
+    prec, rec, f1, _ = precision_recall_fscore_support(
+        true_tiers, pred_tiers, labels=URGENCY_TIERS, zero_division=0
+    )
+
+    return {
+        "mae_hours": round(mae, 1),
+        "rmse_hours": round(rmse, 1),
+        "r2_score": round(r2, 3),
+        "interval_coverage_pct": round(coverage * 100.0, 1),
+        "critical_precision": round(float(prec[0]), 3),
+        "critical_recall": round(float(rec[0]), 3),
+        "critical_f1": round(float(f1[0]), 3),
+        "confusion_matrix": {
+            "labels": URGENCY_TIERS,
+            "matrix": cm.tolist(),
+        },
+    }
 
 
 @dataclass
@@ -142,7 +183,7 @@ class BurnPrediction:
 
 
 class BurnRiskPredictor:
-    """Gradient-Boosted Time-to-Burn predictor with quantile uncertainty bounds."""
+    """Gradient-Boosted Time-to-Burn predictor with quantile uncertainty & full evaluation matrix."""
 
     def __init__(self) -> None:
         self.point_model: GradientBoostingRegressor | None = None
@@ -156,18 +197,27 @@ class BurnRiskPredictor:
         if MODEL_PATH.exists():
             try:
                 bundle = joblib.load(MODEL_PATH)
-                self.point_model = bundle["point_model"]
-                self.lower_model = bundle["lower_model"]
-                self.upper_model = bundle["upper_model"]
-                self.metrics = bundle["metrics"]
-                self.feature_importances = bundle["feature_importances"]
-                return
+                if "confusion_matrix" in bundle.get("metrics", {}):
+                    self.point_model = bundle["point_model"]
+                    self.lower_model = bundle["lower_model"]
+                    self.upper_model = bundle["upper_model"]
+                    self.metrics = bundle["metrics"]
+                    self.feature_importances = bundle["feature_importances"]
+                    return
             except Exception:
                 pass
         self.train()
 
-    def train(self, n_samples: int = 3200, seed: int = 42) -> dict[str, Any]:
-        df = generate_historical_north_india_dataset(n_samples=n_samples, seed=seed)
+    def train(
+        self,
+        df: pd.DataFrame | None = None,
+        n_samples: int = 3600,
+        seed: int = 42,
+        dataset_label: str = "Calibrated Punjab & Haryana Baseline",
+    ) -> dict[str, Any]:
+        if df is None:
+            df = generate_historical_north_india_dataset(n_samples=n_samples, seed=seed)
+
         X = df[FEATURE_COLUMNS]
         y = df["hours_until_burn"]
 
@@ -176,7 +226,7 @@ class BurnRiskPredictor:
         )
 
         self.point_model = GradientBoostingRegressor(
-            n_estimators=180,
+            n_estimators=200,
             max_depth=4,
             learning_rate=0.06,
             subsample=0.85,
@@ -184,7 +234,7 @@ class BurnRiskPredictor:
         )
         self.lower_model = GradientBoostingRegressor(
             loss="quantile",
-            alpha=0.15,
+            alpha=0.10,
             n_estimators=120,
             max_depth=3,
             learning_rate=0.06,
@@ -192,20 +242,26 @@ class BurnRiskPredictor:
         )
         self.upper_model = GradientBoostingRegressor(
             loss="quantile",
-            alpha=0.85,
+            alpha=0.90,
             n_estimators=120,
             max_depth=3,
             learning_rate=0.06,
             random_state=seed,
         )
 
+        # 5-fold cross-validation on training split
+        kf = KFold(n_splits=5, shuffle=True, random_state=seed)
+        cv_r2 = cross_val_score(self.point_model, X_train, y_train, cv=kf, scoring="r2")
+
         self.point_model.fit(X_train, y_train)
         self.lower_model.fit(X_train, y_train)
         self.upper_model.fit(X_train, y_train)
 
         preds = self.point_model.predict(X_test)
-        mae_hours = float(mean_absolute_error(y_test, preds))
-        r2 = float(r2_score(y_test, preds))
+        lows = self.lower_model.predict(X_test)
+        highs = self.upper_model.predict(X_test)
+
+        eval_stats = evaluate_predictions(y_test.to_numpy(), preds, lows, highs)
 
         self.feature_importances = {
             col: round(float(imp), 4)
@@ -217,18 +273,19 @@ class BurnRiskPredictor:
         }
 
         self.metrics = {
-            "model_name": "EMBER-GBM-TimeToBurn-v1",
-            "algorithm": "Gradient Boosted Trees + Quantile Uncertainty (15th/85th)",
+            "model_name": "EMBER-GBM-TimeToBurn-v2",
+            "algorithm": "Gradient Boosted Trees + Quantile Uncertainty (10th/90th)",
+            "dataset": dataset_label,
             "training_samples": int(len(X_train)),
             "validation_samples": int(len(X_test)),
-            "mae_hours": round(mae_hours, 1),
-            "r2_score": round(r2, 3),
+            "cv5_r2_mean": round(float(cv_r2.mean()), 3),
+            **eval_stats,
             "target": "hours_until_burn",
             "data_sources": [
-                "ESA Sentinel-2 L2A (NDVI/NDMI harvest drop)",
-                "ESA Sentinel-1 GRD (cloud-free SAR backscatter)",
-                "NASA FIRMS VIIRS 375m (historical fire labels)",
-                "Open-Meteo / ERA5 (drying weather & rainfall)",
+                "ESA Sentinel-2 L2A (10m NDVI/NDMI harvest-cut detection)",
+                "ESA Sentinel-1 GRD (cloud-free SAR VH backscatter drop)",
+                "NASA FIRMS VIIRS 375m (historical fire ignition labels)",
+                "ECMWF ERA5-Land / Open-Meteo (temp, RH, wind, 72h rain)",
             ],
         }
 
@@ -255,10 +312,7 @@ class BurnRiskPredictor:
         low_h = float(np.clip(self.lower_model.predict(row)[0], 4.0, pred_h))
         high_h = float(np.clip(self.upper_model.predict(row)[0], pred_h, 260.0))
 
-        # Probability of burn within next 72 hours (logistic around predicted hours)
         prob_72h = 1.0 / (1.0 + math.exp((pred_h - 72.0) / 22.0))
-
-        # Priority score (0-100): heavily weighted toward imminent burn + field residue scale
         time_urgency = max(0.0, min(1.0, (180.0 - pred_h) / 168.0))
         acre_factor = min(1.0, float(features["acreage"]) / 18.0)
         priority_score = int(
@@ -272,21 +326,14 @@ class BurnRiskPredictor:
             )
         )
 
-        if pred_h <= 48.0:
-            urgency_tier = "CRITICAL"
-        elif pred_h <= 96.0:
-            urgency_tier = "HIGH"
-        elif pred_h <= 144.0:
-            urgency_tier = "MEDIUM"
-        else:
-            urgency_tier = "LOW"
+        urgency_tier = hours_to_tier(pred_h)
 
         drivers: list[str] = []
-        if features["days_since_harvest"] >= 4.5:
+        if features["days_since_harvest"] >= 3.2:
             drivers.append(
-                f"Harvested {features['days_since_harvest']:.1f} days ago — stubble nearly dry"
+                f"Harvested {features['days_since_harvest']:.1f} days ago — stubble rapidly drying"
             )
-        elif features["days_since_harvest"] >= 2.0:
+        elif features["days_since_harvest"] >= 1.5:
             drivers.append(
                 f"Harvest detected {features['days_since_harvest']:.1f} days ago via Sentinel-2"
             )
