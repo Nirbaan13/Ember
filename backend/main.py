@@ -23,10 +23,12 @@ from pydantic import BaseModel, Field
 from backend.database import (
     get_field,
     get_machine,
+    import_farmers_csv,
     init_db,
     list_fields,
     list_machines,
     list_published_routes,
+    mark_field_completed,
     refresh_predictions_with_weather,
     save_published_route,
     update_field_permission,
@@ -82,6 +84,14 @@ class RouteOptimizeRequest(BaseModel):
     acres_per_hour: float | None = Field(default=None, ge=0.8, le=8.0)
 
 
+class CompletionUpdate(BaseModel):
+    completed: bool = True
+
+
+class CsvImportPayload(BaseModel):
+    csv_text: str = Field(..., min_length=10)
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "model": predictor.metrics.get("model_name")}
@@ -100,9 +110,21 @@ def api_list_fields() -> dict[str, Any]:
                 1 for f in fields if f["permission_status"] == "agreed"
             ),
             "in_route_queue_count": sum(1 for f in fields if f["in_route_queue"]),
+            "completed_count": sum(1 for f in fields if f.get("completed_at")),
+            "completed_acres": round(
+                sum(float(f["acreage"]) for f in fields if f.get("completed_at")), 1
+            ),
             "total_acres": round(sum(float(f["acreage"]) for f in fields), 1),
         },
     }
+
+
+@app.post("/api/fields/import-csv")
+def api_import_farmers_csv(payload: CsvImportPayload) -> dict[str, Any]:
+    try:
+        return import_farmers_csv(payload.csv_text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/fields/{field_id}")
@@ -125,6 +147,14 @@ def api_update_permission(
         call_notes=payload.call_notes,
         urgency_override=payload.urgency_override,
     )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Field not found")
+    return updated
+
+
+@app.patch("/api/fields/{field_id}/complete")
+def api_complete_field(field_id: int, payload: CompletionUpdate) -> dict[str, Any]:
+    updated = mark_field_completed(field_id=field_id, completed=payload.completed)
     if not updated:
         raise HTTPException(status_code=404, detail="Field not found")
     return updated

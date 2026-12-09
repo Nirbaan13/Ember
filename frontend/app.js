@@ -242,7 +242,11 @@ function renderOverview(summary) {
   document.getElementById("ovCritical").textContent = summary.critical_count;
   document.getElementById("ovAgreed").textContent = summary.agreed_count;
   document.getElementById("ovAcres").textContent = `${summary.total_acres} ac`;
-  document.getElementById("ovMachines").textContent = state.machines.length;
+  const clearedEl = document.getElementById("ovCleared");
+  if (clearedEl) {
+    clearedEl.textContent = summary.completed_count ?? 0;
+    document.getElementById("ovClearedAcres").textContent = `${summary.completed_acres ?? 0} acres cut & verified`;
+  }
 
   const urgentUncontacted = state.fields
     .filter((f) => f.permission_status === "uncontacted" || f.permission_status === "called")
@@ -743,23 +747,101 @@ function renderDriverView() {
   document.getElementById("drvSub").textContent = `${rec.plan.machine.depot_name} · ${day.shift_start} – ${day.shift_end} · ${day.total_distance_km} km total`;
   goBtn.href = day.google_maps_url;
 
+  const completedMap = new Map(state.fields.map((f) => [f.id, Boolean(f.completed_at)]));
+  const doneCount = day.stops.filter((s) => completedMap.get(s.field_id)).length;
+  const doneAcres = day.stops
+    .filter((s) => completedMap.get(s.field_id))
+    .reduce((sum, s) => sum + Number(s.acreage || 0), 0);
+
+  const progEl = document.getElementById("drvProgress");
+  if (progEl) {
+    progEl.innerHTML = `<span>Today's Progress: ${doneCount} / ${day.stops.length} Farms Cut</span><span>${doneAcres.toFixed(1)} / ${day.total_acres} acres cleared</span>`;
+  }
+
   listEl.innerHTML = day.stops
-    .map(
-      (s) => `
-        <article class="driver-stop-card">
+    .map((s) => {
+      const isDone = completedMap.get(s.field_id);
+      return `
+        <article class="driver-stop-card ${isDone ? "done" : ""}">
           <div class="driver-stop-left">
-            <div class="stop-num">${s.stop_number}</div>
+            <div class="stop-num">${isDone ? "✓" : s.stop_number}</div>
             <div>
               <div class="stop-title">${s.farmer_name} · ${s.village}</div>
-              <div class="stop-sub">${s.field_code} · ${s.acreage} acres · ETA ${s.eta} (${s.cutting_minutes} min cut)</div>
+              <div class="stop-sub">${s.field_code} · ${s.acreage} acres · ETA ${s.eta} (${s.cutting_minutes}m)</div>
               <div class="stop-timing"><span>${s.phone}</span><span>+${s.leg_distance_km} km</span></div>
             </div>
           </div>
-          <a class="btn btn-ember btn-sm" href="tel:${s.phone.replace(/\s+/g, "")}">Call</a>
+          <div class="driver-stop-actions">
+            <a class="btn btn-ember btn-sm" href="tel:${s.phone.replace(/\s+/g, "")}">Call</a>
+            <button class="btn ${isDone ? "btn-outline" : "btn-pine"} btn-sm drv-done-btn" data-id="${s.field_id}" data-done="${isDone ? "1" : "0"}">
+              ${isDone ? "✓ Completed" : "Mark Cut Done"}
+            </button>
+          </div>
         </article>
-      `
-    )
+      `;
+    })
     .join("");
+
+  listEl.querySelectorAll(".drv-done-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const fid = Number(btn.dataset.id);
+      const nextDone = btn.dataset.done !== "1";
+      try {
+        const resp = await fetch(`/api/fields/${fid}/complete`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ completed: nextDone }),
+        });
+        if (!resp.ok) throw new Error("Failed");
+        await loadFields();
+        renderDriverView();
+        showToast(nextDone ? "Field marked Cut & Cleared! Operations Desk updated." : "Marked back as pending");
+      } catch {
+        showToast("Could not update stop status");
+      }
+    });
+  });
+}
+
+/* ── CSV Farmer Import ── */
+function downloadSampleCsv() {
+  const sample = [
+    "farmer_name,phone,village,district,khasra_no,lat,lng,acreage,crop_variety,days_since_harvest,permission_status",
+    "Gurmukh Singh Gill,+91 98140 12345,Khanna,Ludhiana (PB),45//12,30.7120,76.2150,9.5,Pusa-44,3.4,agreed",
+    "Rameshwar Dalal,+91 94161 54321,Gharaunda,Karnal (HR),21//8,29.5410,76.9680,11.0,PR-126,3.1,uncontacted",
+  ].join("\n");
+  const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "ember_farmers_template.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function submitFarmerCsv() {
+  const fileInput = document.getElementById("csvFileInput");
+  const file = fileInput.files?.[0];
+  if (!file) {
+    showToast("Please choose a .csv file first");
+    return;
+  }
+  const csvText = await file.text();
+  try {
+    const resp = await fetch("/api/fields/import-csv", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ csv_text: csvText }),
+    });
+    if (!resp.ok) throw new Error("Import failed");
+    const res = await resp.json();
+    document.getElementById("csvModal").classList.add("hidden-view");
+    fileInput.value = "";
+    await loadFields();
+    showToast(`Imported & AI-scored ${res.imported_count} farmer parcels!`);
+  } catch {
+    showToast("CSV import failed — check column headers");
+  }
 }
 
 /* ── View Switching ── */
@@ -854,6 +936,15 @@ function bindEvents() {
   document.getElementById("publishRouteBtn").addEventListener("click", () => publishCurrentRoute());
   document.getElementById("driverRouteSelect").addEventListener("change", () => renderDriverView());
   document.getElementById("driverDaySelect").addEventListener("change", () => renderDriverView());
+
+  document.getElementById("openCsvModalBtn").addEventListener("click", () => {
+    document.getElementById("csvModal").classList.remove("hidden-view");
+  });
+  document.getElementById("closeCsvModal").addEventListener("click", () => {
+    document.getElementById("csvModal").classList.add("hidden-view");
+  });
+  document.getElementById("downloadSampleCsvBtn").addEventListener("click", () => downloadSampleCsv());
+  document.getElementById("uploadCsvSubmitBtn").addEventListener("click", () => submitFarmerCsv());
 
   document.getElementById("langSelect").addEventListener("change", (e) => applyLanguage(e.target.value));
   document.getElementById("fieldSearch").addEventListener("input", (e) => {

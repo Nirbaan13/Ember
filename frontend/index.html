@@ -88,6 +88,7 @@
             <div class="banner-actions">
               <button class="btn btn-gold" id="heroOpenMap">Open Live Map &amp; Priority Queue →</button>
               <button class="btn btn-ghost-light" id="heroOpenRoutes">Plan Multi-Day Route →</button>
+              <button class="btn btn-ghost-light" id="openCsvModalBtn" type="button">↑ Upload Farmer CSV</button>
             </div>
           </div>
           <div class="banner-art" aria-hidden="true">
@@ -113,10 +114,10 @@
             <strong id="ovAcres">—</strong>
             <span>Across Punjab &amp; Haryana belts</span>
           </article>
-          <article class="metric-card">
-            <small>ACTIVE MACHINERY HUBS</small>
-            <strong id="ovMachines">—</strong>
-            <span>Ludhiana, Khanna &amp; Karnal</span>
+          <article class="metric-card ok">
+            <small>FIELDS CLEARED (DRIVER DONE)</small>
+            <strong id="ovCleared">0</strong>
+            <span id="ovClearedAcres">0.0 acres cut &amp; verified</span>
           </article>
         </div>
 
@@ -420,9 +421,33 @@
             ➤ Start Today's Route in Google Maps ↗
           </a>
         </div>
+        <div id="drvProgress" class="driver-progress-bar"></div>
         <div id="drvStopsList" class="driver-stops-list"></div>
       </div>
     </section>
+  </div>
+
+  <!-- CSV Farmer Directory Upload Modal -->
+  <div class="modal-bg hidden-view" id="csvModal">
+    <div class="modal-card">
+      <div class="drawer-head">
+        <div>
+          <span class="field-code">REAL COMPANY DATA</span>
+          <h3>Import Farmer Directory (CSV)</h3>
+        </div>
+        <button class="drawer-close" id="closeCsvModal" type="button">×</button>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:12px">
+        <p style="margin:0;font-size:13px;color:var(--ink-secondary)">
+          Upload your own Punjab or Haryana farmer list (<code>farmer_name, phone, village, district, lat, lng, acreage</code>). EMBER will automatically score every farm with the 16-feature AI model and plot it on the satellite map.
+        </p>
+        <input type="file" id="csvFileInput" accept=".csv,text/csv" />
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-pine btn-sm" id="uploadCsvSubmitBtn" type="button">Import &amp; Score with AI</button>
+          <button class="btn btn-outline btn-sm" id="downloadSampleCsvBtn" type="button">Download Sample CSV Template</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Mobile Bottom Navigation Bar (Phones) -->

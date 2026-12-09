@@ -119,6 +119,18 @@ def export_multiyear_punjab_haryana(
 
             first_fire_doy = firms.map(to_fire_doy).min()
 
+            # Spatial Neighborhood Contagion: count of nearby FIRMS fire pixels within 3 km
+            fire_binary = first_fire_doy.gt(0).unmask(0)
+            neighbor_fires_3km = (
+                fire_binary.reduceNeighborhood(
+                    reducer=ee.Reducer.sum(),
+                    kernel=ee.Kernel.circle(3000, "meters"),
+                )
+                .divide(15.0)
+                .clamp(0, 14)
+                .rename("neighbor_fires_3km_72h")
+            )
+
             # 2. ESA Sentinel-2 L2A: NDVI (greenery), NDMI (moisture), NDTI (straw residue), NBR (burn scar)
             def prep_s2(img):
                 scl = img.select("SCL")
@@ -221,6 +233,7 @@ def export_multiyear_punjab_haryana(
                         dew_c,
                         wind_kmh,
                         rain_72h,
+                        neighbor_fires_3km,
                     ]
                 )
                 .updateMask(s2_pre.gt(0.58))
@@ -294,6 +307,7 @@ def export_multiyear_punjab_haryana(
                             "days_to_wheat_deadline": round(max(1.0, wheat_deadline_doy - obs_doy), 1),
                             "district_burn_rate": meta["district_burn_rate"],
                             "acreage": round(acreage, 1),
+                            "neighbor_fires_3km_72h": round(float(p.get("neighbor_fires_3km_72h", 1.0)), 1),
                             "hours_until_burn": remaining_hours,
                         }
                     )

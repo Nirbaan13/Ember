@@ -1040,6 +1040,19 @@ button, input, select, textarea { font-family: inherit; }
 .driver-select-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .driver-go-btn { width: 100%; padding: 14px 16px; font-size: 15px; border-radius: 11px; }
 .driver-stops-list { display: flex; flex-direction: column; gap: 10px; }
+.driver-progress-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 11px 14px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--pine);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
 .driver-stop-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1050,8 +1063,33 @@ button, input, select, textarea { font-family: inherit; }
   align-items: center;
   gap: 12px;
   box-shadow: var(--shadow-sm);
+  flex-wrap: wrap;
 }
+.driver-stop-card.done {
+  background: var(--medium-soft);
+  border-color: #b7dec8;
+}
+.driver-stop-actions { display: flex; gap: 7px; align-items: center; }
 .driver-stop-left { display: flex; gap: 12px; align-items: flex-start; }
+
+/* ── CSV Import Modal ── */
+.modal-bg {
+  position: fixed;
+  inset: 0;
+  background: rgba(23, 63, 47, 0.45);
+  z-index: 850;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.modal-card {
+  background: var(--surface);
+  border-radius: 14px;
+  width: 480px;
+  max-width: 100%;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
 
 /* ── Mobile Bottom Bar ── */
 .mobile-bar {

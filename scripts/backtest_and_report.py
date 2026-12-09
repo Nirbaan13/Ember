@@ -245,6 +245,7 @@ def run_backtest_and_report(
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     joblib.dump(
         {
+            "feature_columns": FEATURE_COLUMNS,
             "point_model": final_point,
             "lower_model": final_low,
             "upper_model": final_high,
