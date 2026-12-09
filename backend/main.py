@@ -26,7 +26,9 @@ from backend.database import (
     init_db,
     list_fields,
     list_machines,
+    list_published_routes,
     refresh_predictions_with_weather,
+    save_published_route,
     update_field_permission,
 )
 from backend.ml_model import predictor
@@ -182,6 +184,35 @@ async def api_optimize_routes(payload: RouteOptimizeRequest) -> dict[str, Any]:
         horizon_days=payload.horizon_days,
     )
     return plan
+
+
+@app.post("/api/routes/publish")
+async def api_publish_route(payload: RouteOptimizeRequest) -> dict[str, Any]:
+    """Optimize and save a route so drivers on phones can immediately open Today's Route."""
+    plan = await api_optimize_routes(payload)
+    saved = save_published_route(
+        machine_id=int(plan["machine"]["id"]),
+        machine_name=str(plan["machine"]["name"]),
+        plan=plan,
+    )
+    return saved
+
+
+@app.get("/api/routes/published")
+async def api_list_published_routes() -> dict[str, Any]:
+    """Return published routes for drivers; if none published yet, compute a live preview for Machine #1."""
+    routes = list_published_routes()
+    if not routes:
+        default_plan = await api_optimize_routes(RouteOptimizeRequest(machine_id=1))
+        routes = [
+            {
+                "machine_id": int(default_plan["machine"]["id"]),
+                "machine_name": str(default_plan["machine"]["name"]),
+                "published_at": "Auto-generated live schedule",
+                "plan": default_plan,
+            }
+        ]
+    return {"routes": routes}
 
 
 @app.get("/api/ai/status")

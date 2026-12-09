@@ -718,6 +718,17 @@ def init_db() -> None:
         """
     )
 
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS published_routes (
+            machine_id INTEGER PRIMARY KEY,
+            machine_name TEXT NOT NULL,
+            plan_json TEXT NOT NULL,
+            published_at TEXT NOT NULL
+        )
+        """
+    )
+
     # Seed if empty
     count = cur.execute("SELECT COUNT(*) FROM fields").fetchone()[0]
     if count == 0:
@@ -952,3 +963,41 @@ def refresh_predictions_with_weather(weather: dict[str, Any]) -> int:
     conn.commit()
     conn.close()
     return updated
+
+
+def save_published_route(machine_id: int, machine_name: str, plan: dict[str, Any]) -> dict[str, Any]:
+    """Persist an approved multi-day route so drivers on phones can immediately open Today's Route."""
+    conn = get_conn()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        """
+        INSERT INTO published_routes (machine_id, machine_name, plan_json, published_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(machine_id) DO UPDATE SET
+            machine_name = excluded.machine_name,
+            plan_json = excluded.plan_json,
+            published_at = excluded.published_at
+        """,
+        (machine_id, machine_name, json.dumps(plan), now_iso),
+    )
+    conn.commit()
+    conn.close()
+    return {"machine_id": machine_id, "machine_name": machine_name, "published_at": now_iso, "plan": plan}
+
+
+def list_published_routes() -> list[dict[str, Any]]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT machine_id, machine_name, plan_json, published_at FROM published_routes ORDER BY published_at DESC"
+    ).fetchall()
+    conn.close()
+    return [
+        {
+            "machine_id": r["machine_id"],
+            "machine_name": r["machine_name"],
+            "published_at": r["published_at"],
+            "plan": json.loads(r["plan_json"]),
+        }
+        for r in rows
+    ]
+

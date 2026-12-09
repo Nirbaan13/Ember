@@ -1026,6 +1026,59 @@ button, input, select, textarea { font-family: inherit; }
 
 .hidden-view { display: none !important; }
 
+/* ── Driver Today's Route (Phone-Friendly) ── */
+.driver-wrap { max-width: 720px; }
+.driver-hero {
+  background: var(--pine-mid);
+  color: #fff;
+  border-radius: 16px;
+  padding: 22px;
+  margin-bottom: 16px;
+}
+.driver-hero h2 { margin: 4px 0 6px; font-size: 22px; font-weight: 800; }
+.driver-hero p { margin: 0 0 14px; color: #d6e4db; font-size: 13.5px; }
+.driver-select-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.driver-go-btn { width: 100%; padding: 14px 16px; font-size: 15px; border-radius: 11px; }
+.driver-stops-list { display: flex; flex-direction: column; gap: 10px; }
+.driver-stop-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+.driver-stop-left { display: flex; gap: 12px; align-items: flex-start; }
+
+/* ── Mobile Bottom Bar ── */
+.mobile-bar {
+  display: none;
+  position: fixed;
+  inset: auto 0 0 0;
+  height: 62px;
+  background: var(--pine);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  z-index: 700;
+  grid-template-columns: repeat(4, 1fr);
+}
+.mob-btn {
+  border: 0;
+  background: transparent;
+  color: #c7d6cc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 16px;
+  cursor: pointer;
+}
+.mob-btn small { font-size: 10.5px; font-weight: 700; }
+.mob-btn.active { color: var(--gold); }
+
 @media (max-width: 960px) {
   .nav-rail { width: 72px; padding: 16px 8px; }
   .brand span:last-child, .org-box, .rail-btn span:not(.rail-icon), .rail-count, .rail-foot { display: none; }
@@ -1033,4 +1086,17 @@ button, input, select, textarea { font-family: inherit; }
   .metrics-grid { grid-template-columns: repeat(2, 1fr); }
   .overview-cols, .ai-two-col { grid-template-columns: 1fr; }
   .banner-art { display: none; }
+}
+
+@media (max-width: 760px) {
+  .nav-rail { display: none; }
+  .shell { margin-left: 0; padding-bottom: 68px; }
+  .mobile-bar { display: grid; }
+  .topbar { padding: 14px 16px; }
+  .topbar h1 { font-size: 18px; }
+  .wrap { padding: 16px 14px 32px; }
+  .map-workspace { flex-direction: column; height: auto; min-height: 0; overflow: visible; }
+  .side-panel { width: 100%; min-width: 0; max-height: 360px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .map-stage, #map { height: 420px; min-height: 420px; }
+  .driver-select-row { grid-template-columns: 1fr; }
 }

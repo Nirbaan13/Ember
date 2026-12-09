@@ -5,7 +5,8 @@ const state = {
   machines: [],
   aiStatus: null,
   routePlan: null,
-  activeView: "overview", // "overview" | "map" | "routes" | "fleet" | "ai"
+  publishedRoutes: [],
+  activeView: "overview", // "overview" | "map" | "routes" | "driver" | "fleet" | "ai"
   activeFilter: "all",
   searchQuery: "",
   selectedFieldId: null,
@@ -55,6 +56,7 @@ const VIEW_HEADERS = {
   overview: { crumb: "OVERVIEW", title: () => getTimeGreeting(), sub: "Review AI harvest signals, call landowners for entry permission, and dispatch daily routes." },
   map: { crumb: "LIVE MAP & PRIORITY", title: () => "Punjab & Haryana Satellite Priority Map", sub: "Click any farm polygon to view its NDVI drop, call the landowner, and add to your route queue." },
   routes: { crumb: "ROUTE OPTIMIZER", title: () => "Multi-Day Priority Route Planner", sub: "Algorithm assigns confirmed farms to optimal days and stop sequences, with direct Google Maps navigation." },
+  driver: { crumb: "DRIVER · TODAY'S ROUTE", title: () => "Today's Route (Driver Phone View)", sub: "Tap once to start Google Maps turn-by-turn navigation for today's confirmed farms." },
   fleet: { crumb: "FLEET & HUBS", title: () => "Machinery Fleet & Regional Hubs", sub: "Active combine/baler units across Punjab and Haryana hubs." },
   ai: { crumb: "AI & SATELLITES", title: () => "AI Burn-Window Model & Satellite Pipeline", sub: "Evaluation matrix, feature importances, and zero-ongoing-cost satellite & routing stack." },
 };
@@ -672,10 +674,96 @@ function renderAiView() {
     .join("");
 }
 
+/* ── Driver Today's Route (Phone View) ── */
+async function publishCurrentRoute() {
+  const payload = {
+    machine_id: Number(document.getElementById("machineSelect").value || 1),
+    shift_hours: Number(document.getElementById("shiftHoursInput").value || 10),
+    acres_per_hour: Number(document.getElementById("acresHrInput").value || 2.6),
+    horizon_days: 5,
+  };
+  try {
+    const resp = await fetch("/api/routes/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) throw new Error("Failed");
+    await loadPublishedRoutes();
+    showToast("Route published! Drivers can now open 'Today's Route' on their phone.");
+  } catch {
+    showToast("Could not publish route");
+  }
+}
+
+async function loadPublishedRoutes() {
+  try {
+    const resp = await fetch("/api/routes/published");
+    const data = await resp.json();
+    state.publishedRoutes = data.routes || [];
+    renderDriverView();
+  } catch {}
+}
+
+function renderDriverView() {
+  const rSel = document.getElementById("driverRouteSelect");
+  const dSel = document.getElementById("driverDaySelect");
+  const listEl = document.getElementById("drvStopsList");
+  const goBtn = document.getElementById("drvGmapsBtn");
+  if (!state.publishedRoutes.length) {
+    listEl.innerHTML = `<div class="panel" style="text-align:center;color:var(--ink-muted)">No published route yet. Create & publish a route from Route Optimizer.</div>`;
+    return;
+  }
+
+  const prevR = Number(rSel.value || 0);
+  rSel.innerHTML = state.publishedRoutes
+    .map((r, i) => `<option value="${i}">${r.machine_name}</option>`)
+    .join("");
+  const rIdx = prevR < state.publishedRoutes.length ? prevR : 0;
+  rSel.value = String(rIdx);
+
+  const rec = state.publishedRoutes[rIdx];
+  const days = rec.plan.days || [];
+  const prevD = Number(dSel.value || 0);
+  dSel.innerHTML = days
+    .map((d, i) => `<option value="${i}">Day ${i + 1} · ${d.day_label} (${d.stop_count} stops)</option>`)
+    .join("");
+  const dIdx = prevD < days.length ? prevD : 0;
+  dSel.value = String(dIdx);
+
+  const day = days[dIdx];
+  if (!day) {
+    listEl.innerHTML = `<div class="panel">No stops scheduled for this machine yet.</div>`;
+    return;
+  }
+
+  document.getElementById("drvTitle").textContent = `${day.day_label} · ${day.stop_count} Farms (${day.total_acres} ac)`;
+  document.getElementById("drvSub").textContent = `${rec.plan.machine.depot_name} · ${day.shift_start} – ${day.shift_end} · ${day.total_distance_km} km total`;
+  goBtn.href = day.google_maps_url;
+
+  listEl.innerHTML = day.stops
+    .map(
+      (s) => `
+        <article class="driver-stop-card">
+          <div class="driver-stop-left">
+            <div class="stop-num">${s.stop_number}</div>
+            <div>
+              <div class="stop-title">${s.farmer_name} · ${s.village}</div>
+              <div class="stop-sub">${s.field_code} · ${s.acreage} acres · ETA ${s.eta} (${s.cutting_minutes} min cut)</div>
+              <div class="stop-timing"><span>${s.phone}</span><span>+${s.leg_distance_km} km</span></div>
+            </div>
+          </div>
+          <a class="btn btn-ember btn-sm" href="tel:${s.phone.replace(/\s+/g, "")}">Call</a>
+        </article>
+      `
+    )
+    .join("");
+}
+
 /* ── View Switching ── */
 function switchView(view) {
   state.activeView = view;
-  document.querySelectorAll(".rail-btn").forEach((b) => {
+  document.querySelectorAll(".rail-btn, .mob-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.view === view);
   });
 
@@ -686,11 +774,16 @@ function switchView(view) {
 
   document.getElementById("viewOverview").classList.toggle("active", view === "overview");
   document.getElementById("viewMapWorkspace").classList.toggle("active", view === "map" || view === "routes");
+  document.getElementById("viewDriver").classList.toggle("active", view === "driver");
   document.getElementById("viewFleet").classList.toggle("active", view === "fleet");
   document.getElementById("viewAi").classList.toggle("active", view === "ai");
 
   document.getElementById("prioritySidebar").classList.toggle("hidden-view", view !== "map");
   document.getElementById("routeSidebar").classList.toggle("hidden-view", view !== "routes");
+
+  if (view === "driver") {
+    loadPublishedRoutes();
+  }
 
   if (view === "map" || view === "routes") {
     if (!map) {
@@ -745,7 +838,7 @@ async function loadAiStatus() {
 
 /* ── Bind Events ── */
 function bindEvents() {
-  document.querySelectorAll(".rail-btn").forEach((btn) => {
+  document.querySelectorAll(".rail-btn, .mob-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
   document.getElementById("brandHome").addEventListener("click", (e) => {
@@ -755,6 +848,10 @@ function bindEvents() {
   document.getElementById("heroOpenMap").addEventListener("click", () => switchView("map"));
   document.getElementById("heroOpenRoutes").addEventListener("click", () => switchView("routes"));
   document.getElementById("ovViewAllBtn").addEventListener("click", () => switchView("map"));
+
+  document.getElementById("publishRouteBtn").addEventListener("click", () => publishCurrentRoute());
+  document.getElementById("driverRouteSelect").addEventListener("change", () => renderDriverView());
+  document.getElementById("driverDaySelect").addEventListener("change", () => renderDriverView());
 
   document.getElementById("langSelect").addEventListener("change", (e) => applyLanguage(e.target.value));
   document.getElementById("fieldSearch").addEventListener("input", (e) => {

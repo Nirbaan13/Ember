@@ -40,6 +40,9 @@
         <span class="rail-btn-left"><span class="rail-icon">⇢</span><span data-i18n="nav_routes">Route Optimizer</span></span>
         <span class="rail-count" id="countQueued">0</span>
       </button>
+      <button class="rail-btn" data-view="driver" id="navDriver">
+        <span class="rail-btn-left"><span class="rail-icon">➤</span><span data-i18n="nav_driver">Today's Route (Driver)</span></span>
+      </button>
       <button class="rail-btn" data-view="fleet" id="navFleet">
         <span class="rail-btn-left"><span class="rail-icon">⚙</span><span data-i18n="nav_fleet">Fleet &amp; Hubs</span></span>
         <span class="rail-count" id="countMachines">0</span>
@@ -224,6 +227,7 @@
             </label>
           </div>
           <button class="btn btn-pine" id="runOptimizeBtn">Generate Optimal Multi-Day Route</button>
+          <button class="btn btn-gold" id="publishRouteBtn" type="button">✓ Publish to Driver Phones (Today's Route)</button>
         </div>
 
         <div class="route-summary-bar">
@@ -390,7 +394,33 @@
         </div>
       </div>
     </section>
+    <!-- 6. DRIVER: TODAY'S ROUTE (PHONE-FRIENDLY) -->
+    <section class="page" id="viewDriver">
+      <div class="wrap driver-wrap">
+        <div class="driver-hero">
+          <span class="eyebrow">DRIVER PHONE VIEW · READY TO START</span>
+          <h2 id="drvTitle">Today's Assigned Route</h2>
+          <p id="drvSub">Created by your Operations Desk on laptop. Tap once below to start turn-by-turn navigation in Google Maps.</p>
+          <div class="driver-select-row">
+            <select id="driverRouteSelect" class="lang-select"></select>
+            <select id="driverDaySelect" class="lang-select"></select>
+          </div>
+          <a class="btn btn-gold driver-go-btn" id="drvGmapsBtn" href="#" target="_blank" rel="noopener noreferrer">
+            ➤ Start Today's Route in Google Maps ↗
+          </a>
+        </div>
+        <div id="drvStopsList" class="driver-stops-list"></div>
+      </div>
+    </section>
   </div>
+
+  <!-- Mobile Bottom Navigation Bar (Phones) -->
+  <nav class="mobile-bar" aria-label="Mobile navigation">
+    <button class="mob-btn active" data-view="overview"><span>▦</span><small>Home</small></button>
+    <button class="mob-btn" data-view="map"><span>⌖</span><small>Map</small></button>
+    <button class="mob-btn" data-view="routes"><span>⇢</span><small>Planner</small></button>
+    <button class="mob-btn" data-view="driver"><span>➤</span><small>Today's Route</small></button>
+  </nav>
 
   <div class="toast" id="toast" role="status"></div>
 
