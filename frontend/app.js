@@ -405,6 +405,7 @@ function selectField(fieldId, panMap = true) {
   document.getElementById("dPhone").textContent = f.phone;
   document.getElementById("dOwnerSub").textContent = `Registered landowner · ${f.village} (${f.khasra_no})`;
   document.getElementById("dCallLink").href = `tel:${f.phone.replace(/\s+/g, "")}`;
+  document.getElementById("dUrgencyOverride").value = "";
   document.getElementById("dPreferredDate").value = f.preferred_date || "";
   document.getElementById("dCallNotes").value = f.call_notes || "";
 
@@ -435,6 +436,7 @@ async function savePermission(status, inRouteQueue) {
         in_route_queue: inRouteQueue,
         preferred_date: document.getElementById("dPreferredDate").value || null,
         call_notes: document.getElementById("dCallNotes").value.trim(),
+        urgency_override: document.getElementById("dUrgencyOverride").value || null,
       }),
     });
     if (!resp.ok) throw new Error("Failed");

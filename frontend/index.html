@@ -295,6 +295,17 @@
               </div>
 
               <label class="field-label" style="margin-bottom:8px">
+                <span>Change Urgency Based on Your Call?</span>
+                <select id="dUrgencyOverride">
+                  <option value="">Keep AI Prediction</option>
+                  <option value="CRITICAL">Override → CRITICAL (Urgent — Cut First / &lt;24h)</option>
+                  <option value="HIGH">Override → HIGH (Cut within 2 days)</option>
+                  <option value="MEDIUM">Override → MEDIUM (Cut within 4–5 days)</option>
+                  <option value="LOW">Override → LOW (Flexible / Later this week)</option>
+                </select>
+              </label>
+
+              <label class="field-label" style="margin-bottom:8px">
                 <span>Earliest Cutting Date (leave blank for Auto-Algorithm)</span>
                 <input type="date" id="dPreferredDate" />
               </label>

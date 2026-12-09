@@ -858,12 +858,21 @@ def get_field(field_id: int) -> dict[str, Any] | None:
     return field
 
 
+URGENCY_OVERRIDE_MAP = {
+    "CRITICAL": (24.0, 96, "CRITICAL"),
+    "HIGH": (60.0, 74, "HIGH"),
+    "MEDIUM": (110.0, 42, "MEDIUM"),
+    "LOW": (168.0, 18, "LOW"),
+}
+
+
 def update_field_permission(
     field_id: int,
     permission_status: str,
     in_route_queue: bool | None = None,
     preferred_date: str | None = None,
     call_notes: str | None = None,
+    urgency_override: str | None = None,
 ) -> dict[str, Any] | None:
     conn = get_conn()
     row = conn.execute("SELECT * FROM fields WHERE id = ?", (field_id,)).fetchone()
@@ -882,14 +891,31 @@ def update_field_permission(
     if next_pref == "":
         next_pref = None
 
+    next_hours = float(row["predicted_hours_to_burn"])
+    next_priority = int(row["priority_score"])
+    next_tier = str(row["urgency_tier"])
+    if urgency_override and urgency_override in URGENCY_OVERRIDE_MAP:
+        next_hours, next_priority, next_tier = URGENCY_OVERRIDE_MAP[urgency_override]
+
     conn.execute(
         """
         UPDATE fields
         SET permission_status = ?, in_route_queue = ?, preferred_date = ?,
-            call_notes = ?, updated_at = ?
+            call_notes = ?, predicted_hours_to_burn = ?, priority_score = ?,
+            urgency_tier = ?, updated_at = ?
         WHERE id = ?
         """,
-        (permission_status, next_queue, next_pref, next_notes, now_iso, field_id),
+        (
+            permission_status,
+            next_queue,
+            next_pref,
+            next_notes,
+            next_hours,
+            next_priority,
+            next_tier,
+            now_iso,
+            field_id,
+        ),
     )
     conn.execute(
         "INSERT INTO call_logs (field_id, outcome, notes, created_at) VALUES (?, ?, ?, ?)",

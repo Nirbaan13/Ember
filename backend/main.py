@@ -68,6 +68,9 @@ class PermissionUpdate(BaseModel):
     in_route_queue: bool | None = None
     preferred_date: str | None = None
     call_notes: str | None = None
+    urgency_override: str | None = Field(
+        default=None, pattern="^(CRITICAL|HIGH|MEDIUM|LOW)$"
+    )
 
 
 class RouteOptimizeRequest(BaseModel):
@@ -120,6 +123,7 @@ def api_update_permission(
         in_route_queue=payload.in_route_queue,
         preferred_date=payload.preferred_date,
         call_notes=payload.call_notes,
+        urgency_override=payload.urgency_override,
     )
     if not updated:
         raise HTTPException(status_code=404, detail="Field not found")
