@@ -555,11 +555,27 @@ function renderRoutePlan() {
   });
 
   const day = plan.days[state.selectedDayIdx] || plan.days[0];
+  const waLines = [
+    `EMBER Route — ${day.day_label} (${plan.machine.name})`,
+    `Start: ${plan.machine.depot_name} at ${day.shift_start}`,
+    ...day.stops.map(
+      (s) => `${s.stop_number}. ${s.farmer_name} (${s.village}) - ${s.acreage} ac - ETA ${s.eta} - Tel: ${s.phone}`
+    ),
+    ``,
+    `Open Full Turn-by-Turn Route in Google Maps:`,
+    day.google_maps_url,
+  ].join("\n");
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(waLines)}`;
+
   wrapEl.innerHTML = `
     <div class="day-banner">
       <div class="day-banner-row"><strong>${day.day_label} · ${day.shift_start} – ${day.shift_end}</strong><span>${day.utilization_pct}% shift</span></div>
       <div class="day-banner-row"><span>${day.total_acres} acres · ${day.total_distance_km} km</span><span>${plan.distance_source}</span></div>
-      <a class="btn btn-route btn-sm" href="${day.google_maps_url}" target="_blank" rel="noopener noreferrer">Open Day ${state.selectedDayIdx + 1} Route in Google Maps ↗</a>
+      <a class="btn btn-route btn-sm" href="${day.google_maps_url}" target="_blank" rel="noopener noreferrer">Open Day ${state.selectedDayIdx + 1} in Google Maps ↗</a>
+      <div class="action-row">
+        <a class="btn btn-pine btn-sm" href="${waUrl}" target="_blank" rel="noopener noreferrer">Send to Driver (WhatsApp)</a>
+        <button class="btn btn-outline btn-sm" id="copyGmapsBtn" type="button">Copy Maps Link</button>
+      </div>
     </div>
     ${day.stops
       .map(
@@ -578,6 +594,14 @@ function renderRoutePlan() {
       )
       .join("")}
   `;
+
+  const copyBtn = document.getElementById("copyGmapsBtn");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(day.google_maps_url); } catch {}
+      showToast("Google Maps route link copied — paste to driver's phone!");
+    });
+  }
 
   wrapEl.querySelectorAll(".stop-card").forEach((card) => {
     card.addEventListener("click", () => selectField(Number(card.dataset.fieldId), true));
