@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EMBER | Operations Desk — Predictive Harvest &amp; Fleet AI</title>
+  <meta name="description" content="EMBER Operations Desk for North India (Punjab & Haryana) agricultural machinery fleets: satellite harvest detection, AI burn-window prediction, landowner calling, and multi-day Google Maps route planning." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23173f2f'/><text x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='%23e9ad39' font-family='sans-serif' font-weight='900' font-size='19'>E</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Left Pine Navigation Rail -->
+  <aside class="nav-rail">
+    <a class="brand" href="#" id="brandHome">
+      <span class="mark">E</span>
+      <span><b>EMBER</b><small>OPERATIONS DESK</small></span>
+    </a>
+
+    <div class="org-box">
+      <span class="org-dot"></span>
+      <span>
+        <strong>Collection Fleet</strong>
+        <small>Punjab &amp; Haryana</small>
+      </span>
+    </div>
+
+    <nav class="rail-nav" aria-label="Main navigation">
+      <button class="rail-btn active" data-view="overview" id="navOverview">
+        <span class="rail-btn-left"><span class="rail-icon">▦</span><span data-i18n="nav_overview">Overview</span></span>
+      </button>
+      <button class="rail-btn" data-view="map" id="navMap">
+        <span class="rail-btn-left"><span class="rail-icon">⌖</span><span data-i18n="nav_map">Live Map &amp; Queue</span></span>
+        <span class="rail-count" id="countAll">0</span>
+      </button>
+      <button class="rail-btn" data-view="routes" id="navRoutes">
+        <span class="rail-btn-left"><span class="rail-icon">⇢</span><span data-i18n="nav_routes">Route Optimizer</span></span>
+        <span class="rail-count" id="countQueued">0</span>
+      </button>
+      <button class="rail-btn" data-view="driver" id="navDriver">
+        <span class="rail-btn-left"><span class="rail-icon">➤</span><span data-i18n="nav_driver">Today's Route (Driver)</span></span>
+      </button>
+      <button class="rail-btn" data-view="fleet" id="navFleet">
+        <span class="rail-btn-left"><span class="rail-icon">⚙</span><span data-i18n="nav_fleet">Fleet &amp; Hubs</span></span>
+        <span class="rail-count" id="countMachines">0</span>
+      </button>
+      <button class="rail-btn" data-view="ai" id="navAi">
+        <span class="rail-btn-left"><span class="rail-icon">◈</span><span data-i18n="nav_ai">AI &amp; Satellites</span></span>
+      </button>
+    </nav>
+
+    <div class="rail-foot">
+      <div class="rail-note">Every dispatch requires landowner phone confirmation before routing.</div>
+      <div>EMBER · Punjab &amp; Haryana</div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace Shell -->
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <div class="crumb">OPERATIONS / <b id="crumbLabel">OVERVIEW</b></div>
+        <h1 id="pageGreeting">Good afternoon, Operations team</h1>
+        <p class="topbar-sub" id="pageSub" data-i18n="sub_overview">Review AI harvest signals, call landowners for entry permission, and dispatch daily routes.</p>
+      </div>
+      <div class="topbar-right">
+        <select class="lang-select" id="langSelect" aria-label="Language">
+          <option value="en">English</option>
+          <option value="hi">हिन्दी</option>
+          <option value="pa">ਪੰਜਾਬੀ</option>
+        </select>
+      </div>
+    </header>
+
+    <!-- 1. OVERVIEW / HOME PAGE -->
+    <section class="page active" id="viewOverview">
+      <div class="wrap">
+        <div class="banner">
+          <div class="banner-copy">
+            <span class="eyebrow">HARVEST &amp; FLEET OPERATIONS</span>
+            <h2 data-i18n="hero_title">From satellite harvest signals to confirmed field collection.</h2>
+            <p data-i18n="hero_desc">
+              EMBER watches ESA Sentinel-2 greenery drops across Punjab and Haryana, predicts how many hours remain before stubble burning, gives your team the registered landowner's phone number, and builds daily multi-stop routes straight into Google Maps.
+            </p>
+            <div class="banner-actions">
+              <button class="btn btn-gold" id="heroOpenMap">Open Live Map &amp; Priority Queue →</button>
+              <button class="btn btn-ghost-light" id="heroOpenRoutes">Plan Multi-Day Route →</button>
+              <button class="btn btn-ghost-light" id="openCsvModalBtn" type="button">↑ Upload Farmer CSV</button>
+            </div>
+          </div>
+          <div class="banner-art" aria-hidden="true">
+            <div class="sun"></div>
+            <div class="ridge r1"></div>
+            <div class="ridge r2"></div>
+          </div>
+        </div>
+
+        <div class="metrics-grid">
+          <article class="metric-card crit">
+            <small>CRITICAL BURN WINDOW (&lt;48H)</small>
+            <strong id="ovCritical">—</strong>
+            <span>Needs immediate landowner call</span>
+          </article>
+          <article class="metric-card ok">
+            <small>FARMER AGREED / IN ROUTE</small>
+            <strong id="ovAgreed">—</strong>
+            <span>Ready for daily dispatch schedule</span>
+          </article>
+          <article class="metric-card">
+            <small>TRACKED HARVESTED AREA</small>
+            <strong id="ovAcres">—</strong>
+            <span>Across Punjab &amp; Haryana belts</span>
+          </article>
+          <article class="metric-card ok">
+            <small>FIELDS CLEARED (DRIVER DONE)</small>
+            <strong id="ovCleared">0</strong>
+            <span id="ovClearedAcres">0.0 acres cut &amp; verified</span>
+          </article>
+        </div>
+
+        <div class="overview-cols">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>Top Priority Fields Awaiting Call</h3>
+                <p>Highest AI burn-risk parcels not yet contacted — click to inspect on map &amp; call.</p>
+              </div>
+              <button class="btn btn-outline btn-sm" id="ovViewAllBtn">View all on map</button>
+            </div>
+            <table class="urgent-table">
+              <thead>
+                <tr>
+                  <th>FIELD / FARMER</th>
+                  <th>LOCATION</th>
+                  <th>PREDICTED BURN</th>
+                  <th>ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="ovUrgentRows"></tbody>
+            </table>
+          </article>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>How Your Team Uses EMBER Daily</h3>
+                <p>4-step workflow from satellite detection to tractor navigation</p>
+              </div>
+            </div>
+            <ul class="step-list">
+              <li class="step-item">
+                <span class="step-num">1</span>
+                <div>
+                  <strong>Check Priority Map</strong>
+                  <span>ESA Sentinel-2 &amp; Sentinel-1 flag cut fields; AI ranks them by hours until likely burn.</span>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">2</span>
+                <div>
+                  <strong>Call Landowner for Permission</strong>
+                  <span>Click any farm to view the registered phone number, call, and log gate access notes.</span>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">3</span>
+                <div>
+                  <strong>Add Agreed Farms to Optimizer</strong>
+                  <span>Our algorithm assigns each farm to the optimal day (Thu, Fri, Sat...) before ignition.</span>
+                </div>
+              </li>
+              <li class="step-item">
+                <span class="step-num">4</span>
+                <div>
+                  <strong>Navigate via Google Maps</strong>
+                  <span>Send the ordered daily stop list (1 → 2 → 3 → 4) straight to the driver's Google Maps.</span>
+                </div>
+              </li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 & 3. SHARED LIVE MAP + PRIORITY QUEUE / ROUTE OPTIMIZER WORKSPACE -->
+    <section class="page flex-page map-workspace" id="viewMapWorkspace">
+      <!-- Priority Queue Sidebar (Map mode) -->
+      <aside class="side-panel" id="prioritySidebar">
+        <div class="side-head">
+          <h2>Predicted Burn Priority Queue</h2>
+          <p>Click any farm to inspect NDVI drop, call landowner &amp; add to route.</p>
+          <input type="text" class="search-input" id="fieldSearch" placeholder="Search village, district, farmer, or code..." />
+          <div class="filter-pills" id="filterPills">
+            <button class="pill active" data-filter="all">All</button>
+            <button class="pill" data-filter="CRITICAL">Critical &lt;48h</button>
+            <button class="pill" data-filter="uncontacted">Needs Call</button>
+            <button class="pill" data-filter="agreed">Agreed</button>
+            <button class="pill" data-filter="PB">Punjab</button>
+            <button class="pill" data-filter="HR">Haryana</button>
+          </div>
+        </div>
+        <div class="queue-list" id="queueList"></div>
+      </aside>
+
+      <!-- Route Optimizer Sidebar (Routes mode) -->
+      <aside class="side-panel hidden-view" id="routeSidebar">
+        <div class="side-head">
+          <h2>Multi-Day Route Optimizer</h2>
+          <p>Algorithm selects the best day &amp; stop order per machine, then opens Google Maps.</p>
+        </div>
+
+        <div class="route-controls">
+          <label class="field-label">
+            <span>Machinery Unit &amp; Hub</span>
+            <select id="machineSelect"></select>
+          </label>
+          <div class="form-grid-2">
+            <label class="field-label">
+              <span>Shift Hours / Day</span>
+              <input type="number" id="shiftHoursInput" min="4" max="16" step="0.5" value="10" />
+            </label>
+            <label class="field-label">
+              <span>Cut Rate (Acres/hr)</span>
+              <input type="number" id="acresHrInput" min="1" max="8" step="0.2" value="2.6" />
+            </label>
+          </div>
+          <button class="btn btn-pine" id="runOptimizeBtn">Generate Optimal Multi-Day Route</button>
+          <button class="btn btn-gold" id="publishRouteBtn" type="button">✓ Publish to Driver Phones (Today's Route)</button>
+        </div>
+
+        <div class="route-summary-bar">
+          <div class="route-stat"><small>Scheduled</small><strong id="rsFields">—</strong></div>
+          <div class="route-stat"><small>Total Road</small><strong id="rsDist">—</strong></div>
+          <div class="route-stat"><small>Total Acres</small><strong id="rsAcres">—</strong></div>
+        </div>
+
+        <div class="day-tabs" id="dayTabs"></div>
+        <div class="day-stops-wrap" id="dayStopsWrap"></div>
+      </aside>
+
+      <!-- Interactive Satellite Map -->
+      <div class="map-stage">
+        <div id="map"></div>
+
+        <div class="map-floating-controls">
+          <button class="map-chip active" id="btnSatLayer">Satellite View</button>
+          <button class="map-chip" id="btnStreetLayer">Street Map</button>
+          <button class="map-chip active" id="btnFirmsLayer">NASA FIRMS Fires</button>
+        </div>
+
+        <div class="map-legend">
+          <span class="legend-item"><span class="dot" style="background:#c83e2b"></span>Critical (&lt;48h)</span>
+          <span class="legend-item"><span class="dot" style="background:#c96f08"></span>High (48–96h)</span>
+          <span class="legend-item"><span class="dot" style="background:#216342"></span>Medium/Low</span>
+          <span class="legend-item"><span class="dot" style="background:#1d4ed8"></span>Agreed / In Route</span>
+        </div>
+
+        <!-- Farm Detail & Permission Drawer -->
+        <aside class="detail-drawer hidden" id="detailDrawer" aria-label="Farm details">
+          <div class="drawer-head">
+            <div>
+              <span class="field-code" id="dFieldCode">PB-LDH-104</span>
+              <h3 id="dFarmerName">Farmer Name</h3>
+              <div class="field-meta" id="dLocation" style="margin:0">Village, District</div>
+            </div>
+            <button class="drawer-close" id="closeDrawerBtn" aria-label="Close">×</button>
+          </div>
+
+          <div class="drawer-body">
+            <div class="ai-prediction-box" id="dPredBox">
+              <div class="pred-top">
+                <div>
+                  <div class="section-label" style="margin-bottom:2px">AI Predicted Burn Window</div>
+                  <div class="pred-hours" id="dPredHours">— hrs</div>
+                </div>
+                <span class="badge" id="dUrgencyBadge">CRITICAL</span>
+              </div>
+              <div class="pred-range" id="dPredRange">80% range</div>
+              <ul class="driver-list" id="dDrivers"></ul>
+            </div>
+
+            <div class="section-card">
+              <div class="section-label">Registered Landowner &amp; Direct Call</div>
+              <div class="phone-box">
+                <div>
+                  <div class="phone-num" id="dPhone">+91 98142 74108</div>
+                  <div style="font-size:11.5px;color:var(--ink-muted)" id="dOwnerSub">Khasra #</div>
+                </div>
+                <div class="phone-actions">
+                  <a class="btn btn-ember btn-sm" id="dCallLink" href="#">Call</a>
+                  <button class="btn btn-outline btn-sm" id="dCopyPhoneBtn" type="button">Copy</button>
+                </div>
+              </div>
+
+              <label class="field-label" style="margin-bottom:8px">
+                <span>Change Urgency Based on Your Call?</span>
+                <select id="dUrgencyOverride">
+                  <option value="">Keep AI Prediction</option>
+                  <option value="CRITICAL">Override → CRITICAL (Urgent — Cut First / &lt;24h)</option>
+                  <option value="HIGH">Override → HIGH (Cut within 2 days)</option>
+                  <option value="MEDIUM">Override → MEDIUM (Cut within 4–5 days)</option>
+                  <option value="LOW">Override → LOW (Flexible / Later this week)</option>
+                </select>
+              </label>
+
+              <label class="field-label" style="margin-bottom:8px">
+                <span>Earliest Cutting Date (leave blank for Auto-Algorithm)</span>
+                <input type="date" id="dPreferredDate" />
+              </label>
+
+              <label class="field-label">
+                <span>Call Notes / Field Entry Access</span>
+                <textarea class="notes-input" id="dCallNotes" placeholder="e.g., Farmer agreed; enter from canal track after 7 AM..."></textarea>
+              </label>
+
+              <div class="action-stack">
+                <button class="btn btn-pine" id="btnAgreeQueue" type="button">✓ Farmer Agreed — Add to Route Optimizer</button>
+                <div class="action-row">
+                  <button class="btn btn-outline btn-sm" id="btnCallback" type="button">Log Callback Later</button>
+                  <button class="btn btn-outline btn-sm" id="btnDeclined" type="button">Mark Declined</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-card">
+              <div class="section-label">ESA Sentinel-2 Greenery Drop (NDVI)</div>
+              <svg class="ndvi-chart" id="dNdviChart" viewBox="0 0 340 96"></svg>
+              <div class="kv-grid" style="margin-top:8px">
+                <div class="kv-item"><small>Acreage &amp; Crop</small><strong id="dCropAcre">—</strong></div>
+                <div class="kv-item"><small>Harvest Detected</small><strong id="dHarvestDays">—</strong></div>
+                <div class="kv-item"><small>Moisture (NDMI)</small><strong id="dNdmi">—</strong></div>
+                <div class="kv-item"><small>Weather</small><strong id="dWeather">—</strong></div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 4. FLEET & HUBS PAGE -->
+    <section class="page" id="viewFleet">
+      <div class="wrap">
+        <div class="panel-head" style="margin-bottom:18px">
+          <div>
+            <h2 style="margin:0;font-size:20px;font-weight:800">Fleet &amp; Regional Hubs</h2>
+            <p style="margin:3px 0 0;color:var(--ink-muted)">Select any machinery unit to immediately generate its optimal multi-day cutting route.</p>
+          </div>
+        </div>
+        <div class="fleet-grid" id="fleetGrid"></div>
+      </div>
+    </section>
+
+    <!-- 5. AI & SATELLITES PAGE -->
+    <section class="page" id="viewAi">
+      <div class="wrap">
+        <div class="panel-head" style="margin-bottom:18px">
+          <div>
+            <h2 style="margin:0;font-size:20px;font-weight:800">AI Burn-Window Model &amp; Evaluation Matrix</h2>
+            <p style="margin:3px 0 0;color:var(--ink-muted);max-width:720px">
+              Predicts hours-until-burn immediately after ESA Sentinel-2/1 harvest detection—solving the NASA 2:00–5:00 PM overpass blindspot across Punjab &amp; Haryana.
+            </p>
+          </div>
+          <button class="btn btn-pine" id="syncAiBtn">Sync Satellites &amp; Retrain AI</button>
+        </div>
+
+        <div class="metrics-grid">
+          <article class="metric-card ok">
+            <small>5-FOLD CV / HOLDOUT R²</small>
+            <strong id="aiR2">—</strong>
+            <span>Gradient Boosted Trees</span>
+          </article>
+          <article class="metric-card">
+            <small>MAE / RMSE ERROR</small>
+            <strong id="aiMae">—</strong>
+            <span id="aiCoverage">80% interval coverage</span>
+          </article>
+          <article class="metric-card crit">
+            <small>CRITICAL (&lt;48H) F1 SCORE</small>
+            <strong id="aiCritF1">—</strong>
+            <span id="aiCritPR">Precision / Recall</span>
+          </article>
+          <article class="metric-card">
+            <small>LIVE REGIONAL WEATHER</small>
+            <strong id="aiWeatherTemp">—</strong>
+            <span id="aiWeatherSource">Open-Meteo</span>
+          </article>
+        </div>
+
+        <div class="ai-two-col">
+          <div class="panel">
+            <div class="section-label">4×4 Urgency Confusion Matrix (Rows = Actual, Cols = Predicted)</div>
+            <div id="confusionMatrixWrap"></div>
+          </div>
+          <div class="panel">
+            <div class="section-label">Top Predictive Features (Feature Importance)</div>
+            <div id="featureImportanceList"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="section-label">Zero-Ongoing-Cost Satellite &amp; Routing Integrations</div>
+          <div id="integrationList"></div>
+        </div>
+      </div>
+    </section>
+    <!-- 6. DRIVER: TODAY'S ROUTE (PHONE-FRIENDLY) -->
+    <section class="page" id="viewDriver">
+      <div class="wrap driver-wrap">
+        <div class="driver-hero">
+          <span class="eyebrow">DRIVER PHONE VIEW · READY TO START</span>
+          <h2 id="drvTitle">Today's Assigned Route</h2>
+          <p id="drvSub">Created by your Operations Desk on laptop. Tap once below to start turn-by-turn navigation in Google Maps.</p>
+          <div class="driver-select-row">
+            <select id="driverRouteSelect" class="lang-select"></select>
+            <select id="driverDaySelect" class="lang-select"></select>
+          </div>
+          <a class="btn btn-gold driver-go-btn" id="drvGmapsBtn" href="#" target="_blank" rel="noopener noreferrer">
+            ➤ Start Today's Route in Google Maps ↗
+          </a>
+        </div>
+        <div id="drvProgress" class="driver-progress-bar"></div>
+        <div id="drvStopsList" class="driver-stops-list"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- CSV Farmer Directory Upload Modal -->
+  <div class="modal-bg hidden-view" id="csvModal">
+    <div class="modal-card">
+      <div class="drawer-head">
+        <div>
+          <span class="field-code">REAL COMPANY DATA</span>
+          <h3>Import Farmer Directory (CSV)</h3>
+        </div>
+        <button class="drawer-close" id="closeCsvModal" type="button">×</button>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:12px">
+        <p style="margin:0;font-size:13px;color:var(--ink-secondary)">
+          Upload your own Punjab or Haryana farmer list (<code>farmer_name, phone, village, district, lat, lng, acreage</code>). EMBER will automatically score every farm with the 16-feature AI model and plot it on the satellite map.
+        </p>
+        <input type="file" id="csvFileInput" accept=".csv,text/csv" />
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-pine btn-sm" id="uploadCsvSubmitBtn" type="button">Import &amp; Score with AI</button>
+          <button class="btn btn-outline btn-sm" id="downloadSampleCsvBtn" type="button">Download Sample CSV Template</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar (Phones) -->
+  <nav class="mobile-bar" aria-label="Mobile navigation">
+    <button class="mob-btn active" data-view="overview"><span>▦</span><small>Home</small></button>
+    <button class="mob-btn" data-view="map"><span>⌖</span><small>Map</small></button>
+    <button class="mob-btn" data-view="routes"><span>⇢</span><small>Planner</small></button>
+    <button class="mob-btn" data-view="driver"><span>➤</span><small>Today's Route</small></button>
+  </nav>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="./standalone_api.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
