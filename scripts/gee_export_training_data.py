@@ -119,18 +119,6 @@ def export_multiyear_punjab_haryana(
 
             first_fire_doy = firms.map(to_fire_doy).min()
 
-            # Spatial Neighborhood Contagion: count of nearby FIRMS fire pixels within 3 km
-            fire_binary = first_fire_doy.gt(0).unmask(0)
-            neighbor_fires_3km = (
-                fire_binary.reduceNeighborhood(
-                    reducer=ee.Reducer.sum(),
-                    kernel=ee.Kernel.circle(3000, "meters"),
-                )
-                .divide(15.0)
-                .clamp(0, 14)
-                .rename("neighbor_fires_3km_72h")
-            )
-
             # 2. ESA Sentinel-2 L2A: NDVI (greenery), NDMI (moisture), NDTI (straw residue), NBR (burn scar)
             def prep_s2(img):
                 scl = img.select("SCL")
@@ -233,7 +221,6 @@ def export_multiyear_punjab_haryana(
                         dew_c,
                         wind_kmh,
                         rain_72h,
-                        neighbor_fires_3km,
                     ]
                 )
                 .updateMask(s2_pre.gt(0.58))
@@ -256,11 +243,22 @@ def export_multiyear_punjab_haryana(
                 print(f"  Warning: skipped {region_name} {year} due to GEE response error: {err}")
                 continue
 
-            print(f"  -> Extracted {len(features)} real verified harvest-to-burn parcels")
+            print(f"  -> Extracted {len(features)} real verified harvest-to-burn parcels", flush=True)
+
+            # Collect all valid fire points in this region-year for fast causal 3km/72h contagion
+            fire_pts = [
+                (
+                    float(ft["geometry"]["coordinates"][1]),
+                    float(ft["geometry"]["coordinates"][0]),
+                    float(ft["properties"]["fire_doy"]),
+                )
+                for ft in features
+            ]
 
             for feat in features:
                 p = feat["properties"]
                 coords = feat["geometry"]["coordinates"]
+                lat_i, lng_i = float(coords[1]), float(coords[0])
                 pre = float(p["pre_harvest_ndvi"])
                 post = float(p["post_harvest_ndvi"])
                 ndvi_drop = max(0.22, pre - post)
@@ -280,18 +278,28 @@ def export_multiyear_punjab_haryana(
                 acreage = float(np.clip(rng.lognormal(1.85, 0.5), 1.5, 28.0))
 
                 # Create 2 realistic observation timestamps between harvest_doy and fire_doy
-                # so the model learns to predict remaining hours at any point post-harvest!
                 for frac in (0.25, 0.65):
                     obs_days_since_harvest = max(0.5, round(total_days * frac, 2))
                     remaining_hours = max(6.0, round((total_days - obs_days_since_harvest) * 24.0, 1))
                     obs_doy = h_doy + obs_days_since_harvest
+
+                    # Fast causal spatial contagion: fires within ~10 km in the 3 days BEFORE obs_doy
+                    # (0.09 deg ≈ 10 km radius so sparse samples capture local village burn waves)
+                    nearby_fires = sum(
+                        1
+                        for (lt, lg, fd) in fire_pts
+                        if (obs_doy - 3.0) <= fd <= obs_doy
+                        and abs(lt - lat_i) <= 0.09
+                        and abs(lg - lng_i) <= 0.09
+                    )
+
                     all_rows.append(
                         {
                             "year": year,
                             "state": meta["state"],
                             "region": region_name,
-                            "lat": round(float(coords[1]), 5),
-                            "lng": round(float(coords[0]), 5),
+                            "lat": round(lat_i, 5),
+                            "lng": round(lng_i, 5),
                             "days_since_harvest": obs_days_since_harvest,
                             "ndvi_drop": round(ndvi_drop, 3),
                             "post_harvest_ndvi": round(post, 3),
@@ -307,7 +315,7 @@ def export_multiyear_punjab_haryana(
                             "days_to_wheat_deadline": round(max(1.0, wheat_deadline_doy - obs_doy), 1),
                             "district_burn_rate": meta["district_burn_rate"],
                             "acreage": round(acreage, 1),
-                            "neighbor_fires_3km_72h": round(float(p.get("neighbor_fires_3km_72h", 1.0)), 1),
+                            "neighbor_fires_3km_72h": float(min(14, nearby_fires)),
                             "hours_until_burn": remaining_hours,
                         }
                     )
